@@ -18,17 +18,33 @@ import {
 
 export const DEFAULT_NODE = "/marlin_v3/sub_control";
 
-/** Declared read-only by sub_control: the loop rate and the thruster layout. */
+/** Declared read-only by sub_control: the loop rate, the thruster names and the thruster layout. */
 export const READ_ONLY = new Set([
   "control_rate_hz",
   "robot_name",
+  "thruster_names",
   "allocation.thruster_positions",
   "allocation.thruster_directions",
   "allocation.thruster_reversed",
 ]);
 
-/** Fault state set by hand, not tuning: left out of the profile. */
-export const NOT_SAVED = new Set(["thruster_health", "failed_thrusters"]);
+/** Fault state set by hand, not tuning: each thruster's health, left out of the profile. */
+export function isNotSaved(name: string): boolean {
+  return /^thrusters\.[^.]+\.health$/.test(name);
+}
+
+/** The terms of an axis's gains that the panel shows together, with the bandwidth shortcut. */
+export const GAIN_TERMS = ["kp", "ki", "kd"] as const;
+
+/** The axis of a `gains.<axis>.{kp,ki,kd}` parameter, or undefined for any other. */
+export function gainAxisOf(name: string): string | undefined {
+  return /^gains\.(x|y|z|roll|pitch|yaw)\.(kp|ki|kd)$/.exec(name)?.[1];
+}
+
+/** The names of an axis's `[kp, ki, kd]`. */
+export function gainNames(axis: string): string[] {
+  return GAIN_TERMS.map((term) => `gains.${axis}.${term}`);
+}
 
 const GROUPS: [string, string][] = [
   ["gains", "Gains"],
@@ -43,7 +59,8 @@ const GROUPS: [string, string][] = [
 ];
 
 export function groupOf(name: string): { order: number; title: string } {
-  const prefix = NOT_SAVED.has(name)
+  const prefix =
+    name === "thruster_names"
     ? "thrusters"
     : name.includes(".")
       ? name.slice(0, name.indexOf("."))
@@ -54,12 +71,32 @@ export function groupOf(name: string): { order: number; title: string } {
     : { order: GROUPS.length, title: prefix.replace(/_/g, " ") };
 }
 
-export function isGain(name: string, param: RosParam): boolean {
-  return (
-    /^gains\.(x|y|z|roll|pitch|yaw)$/.test(name) &&
-    param.type === PARAMETER_DOUBLE_ARRAY &&
-    Array.isArray(param.value) &&
-    param.value.length === 3
+/** One row of the panel: a parameter, or an axis's kp, ki and kd together (`members`). */
+export type ParamRow = {
+  name: string;
+  param: RosParam;
+  readOnly: boolean;
+  group: { order: number; title: string };
+  members: string[];
+};
+
+/** The panel's rows, by group then name. An axis's gains are one row if the node has all three. */
+export function paramRows(params: ReadonlyMap<string, RosParam>): ParamRow[] {
+  const rows: ParamRow[] = [];
+  const gainAxes = new Set<string>();
+  for (const [name, param] of params) {
+    const axis = gainAxisOf(name);
+    if (axis != undefined && gainNames(axis).every((member) => params.has(member))) {
+      if (!gainAxes.has(axis)) {
+        gainAxes.add(axis);
+        rows.push({ name: `gains.${axis}`, param, readOnly: false, group: groupOf(name), members: gainNames(axis) });
+      }
+      continue;
+    }
+    rows.push({ name, param, readOnly: READ_ONLY.has(name), group: groupOf(name), members: [name] });
+  }
+  return rows.sort((a, b) =>
+    a.group.order !== b.group.order ? a.group.order - b.group.order : a.name.localeCompare(b.name),
   );
 }
 
@@ -71,9 +108,6 @@ export function elementLabels(name: string, param: RosParam): string[] | undefin
   const length = param.value.length;
   if (length === 0 || length > 8) {
     return undefined;
-  }
-  if (isGain(name, param)) {
-    return ["kp", "ki", "kd"];
   }
   if (/^trajectory\.(horizontal|vertical|roll|pitch|yaw)$/.test(name) && length === 3) {
     return ["v max", "a max", "j max"];
@@ -201,7 +235,7 @@ export function changedParams(
 ): Map<string, RosParam> {
   const changed = new Map<string, RosParam>();
   for (const [name, param] of params) {
-    if (READ_ONLY.has(name) || NOT_SAVED.has(name)) {
+    if (READ_ONLY.has(name) || isNotSaved(name)) {
       continue;
     }
     const before = baseline?.get(name);

@@ -1,7 +1,7 @@
 // A smoke test of what the extensions rely on, against a running foxglove_bridge (the simulator
 // or the vehicle): the topics and services they use, the node's parameter services with CDR
 // requests, and client publishing of MotionSetpoint with common/msgs.ts's own definitions, which
-// sub_control must acknowledge. It sets gains.x and restores it, sends one HOLD on every axis,
+// sub_control must acknowledge. It sets gains.x.kp and restores it, sends one HOLD on every axis,
 // and re-zeroes the pose, so run it with the vehicle holding still.
 //
 //   pnpm run probe [ws://host:8765] [foxglove.sdk.v1]
@@ -134,7 +134,7 @@ async function main() {
   log("connected to", url);
   await sleep(2500);
   log("server:", serverInfo?.name, "capabilities:", serverInfo?.capabilities, "encodings:", serverInfo?.supportedEncodings);
-  for (const topic of [`${NS}/control/status`, `${NS}/motion_setpoint`, `${NS}/vision/detections`, `${NS}/odometry/filtered`, `${NS}/altitude`, `${NS}/front_camera/image_color/compressed`]) {
+  for (const topic of [`${NS}/control/status`, `${NS}/motion_setpoint`, `${NS}/vision/detections`, `${NS}/vision/props`, `${NS}/odometry/filtered`, `${NS}/altitude`, `${NS}/front_camera/image_raw/compressed`]) {
     const channel = [...channels.values()].find((c) => c.topic === topic);
     log(`topic ${topic}: ${channel ? `${channel.schemaName} (${channel.encoding})` : "NOT ADVERTISED"}`);
   }
@@ -147,21 +147,23 @@ async function main() {
   const listed = await callService(`${NS}/sub_control/list_parameters`, { prefixes: [], depth: 0 });
   const names: string[] = listed.result.names;
   log(`list_parameters: ${names.length} names, e.g. ${names.slice(0, 5).join(", ")}`);
-  const got = await callService(`${NS}/sub_control/get_parameters`, { names: ["gains.x", "failed_thrusters", "control_rate_hz", "robot_name"] });
-  const gainsX = Array.from(got.values[0].double_array_value as Float64Array);
-  log("get_parameters gains.x:", got.values[0].type, gainsX, "failed_thrusters:", got.values[1].type, Array.from(got.values[1].integer_array_value), "control_rate_hz:", got.values[2].double_value, "robot_name:", got.values[3].string_value);
+  const got = await callService(`${NS}/sub_control/get_parameters`, { names: ["gains.x.kp", "thruster_names", "control_rate_hz", "robot_name"] });
+  const kp = got.values[0].double_value as number;
+  const thruster = (got.values[1].string_array_value as string[])[0];
+  log("get_parameters gains.x.kp:", got.values[0].type, kp, "thruster_names:", got.values[1].type, got.values[1].string_array_value, "control_rate_hz:", got.values[2].double_value, "robot_name:", got.values[3].string_value);
+  const health = `thrusters.${thruster}.health`;
   const set = await callService(`${NS}/sub_control/set_parameters`, {
     parameters: [
-      { name: "gains.x", value: paramValue(8, "double_array_value", [3, 1, 3]) },
-      { name: "failed_thrusters", value: paramValue(7, "integer_array_value", new BigInt64Array(0)) },
+      { name: "gains.x.kp", value: paramValue(3, "double_value", 3) },
+      { name: health, value: paramValue(3, "double_value", 1) },
       { name: "control_rate_hz", value: paramValue(3, "double_value", 60) },
     ],
   });
   log("set_parameters results:", set.results.map((r: any) => `${r.successful ? "ok" : "REJECTED"}${r.reason ? ` (${r.reason})` : ""}`));
-  const check = await callService(`${NS}/sub_control/get_parameters`, { names: ["gains.x"] });
-  log("gains.x now:", Array.from(check.values[0].double_array_value));
-  const restore = await callService(`${NS}/sub_control/set_parameters`, { parameters: [{ name: "gains.x", value: paramValue(8, "double_array_value", gainsX) }] });
-  log("restored gains.x:", restore.results[0].successful, Array.from((await callService(`${NS}/sub_control/get_parameters`, { names: ["gains.x"] })).values[0].double_array_value));
+  const check = await callService(`${NS}/sub_control/get_parameters`, { names: ["gains.x.kp", health] });
+  log("gains.x.kp now:", check.values[0].double_value, `${health}:`, check.values[1].double_value);
+  const restore = await callService(`${NS}/sub_control/set_parameters`, { parameters: [{ name: "gains.x.kp", value: paramValue(3, "double_value", kp) }] });
+  log("restored gains.x.kp:", restore.results[0].successful, (await callService(`${NS}/sub_control/get_parameters`, { names: ["gains.x.kp"] })).values[0].double_value);
 
   // Client publishing with the extension's definitions.
   const status = [...channels.values()].find((c) => c.topic === `${NS}/control/status`);

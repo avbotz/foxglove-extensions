@@ -111,6 +111,8 @@ export type ControllerStatus = {
   thruster_command: ArrayLike<number>;
   thruster_saturated: ArrayLike<boolean>;
   thruster_health: ArrayLike<number>;
+  thruster_current: number;
+  current_limited: boolean;
   axis_controllable: ArrayLike<boolean>;
   killed: boolean;
   armed: boolean;

@@ -32,7 +32,7 @@ type Config = {
 
 // The front camera's JPEG copy, which sub_bringup records and which crosses the network.
 const DEFAULT_CONFIG: Config = {
-  imageTopic: "/marlin_v3/front_camera/image_color/compressed",
+  imageTopic: "/marlin_v3/front_camera/image_raw/compressed",
   detectionsTopic: "/marlin_v3/vision/detections",
   mode: "detected",
   waitMs: 150,
@@ -46,7 +46,6 @@ type ImageMessage = { schemaName: string; message: unknown };
 type Frame = Stamped<ImageMessage>;
 type Detections = Stamped<DetectionArray>;
 type Info = {
-  task: string;
   count: number | undefined;
   stamp: number;
   latencyMs: number | undefined;
@@ -259,7 +258,6 @@ function DetectionsPanel({ context }: { context: PanelExtensionContext }): React
         drawTimesRef.current = [...drawTimesRef.current.filter((at) => now - at < 2000), now];
         setFps(drawTimesRef.current.length / 2);
         setInfo({
-          task: shown.detections?.value.task ?? "",
           count: shown.detections?.value.detections.length,
           stamp: shown.frame.stamp,
           latencyMs: shown.detections
@@ -425,7 +423,7 @@ function Footer({
     parts.push(`${info.width}×${info.height}`, `${fps.toFixed(0)} fps`);
     if (info.count != undefined) {
       parts.push(
-        `${info.count} ${info.task === "" ? "" : `${info.task} `}detection${info.count === 1 ? "" : "s"}`,
+        `${info.count} detection${info.count === 1 ? "" : "s"}`,
       );
     }
     if (info.latencyMs != undefined) {

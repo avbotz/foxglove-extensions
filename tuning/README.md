@@ -4,7 +4,7 @@ Three Foxglove panels for tuning `sub_control` live, through `foxglove_bridge`: 
 
 | Panel | |
 |---|---|
-| **Controller Gains** | The parameters of a node (`/marlin_v3/sub_control` by default), read and set through its own parameter services, so each value keeps its declared type. `sub_control`'s are grouped as in `control.md`; short arrays get a field per element (`kp ki kd`, `v max a max j max`, x to yaw), and each `gains.<axis>` row has an **ω** field that fills in a critically damped `[3ω², ω³, 3ω]`. Edits are staged (amber) until **Apply** (per row, or every staged edit with Ctrl+S or *Apply all*), then read back; a row that the node rejects says why. Rows that differ from the baseline are marked *changed*. |
+| **Controller Gains** | The parameters of a node (`/marlin_v3/sub_control` by default), read and set through its own parameter services, so each value keeps its declared type. `sub_control`'s are grouped as in `control.md`; each axis's `gains.<axis>.kp`, `.ki` and `.kd` share one `gains.<axis>` row, with an **ω** field that fills in a critically damped `3ω², ω³, 3ω`; short arrays get a field per element (`v max a max j max`, x to yaw). Edits are staged (amber) until **Apply** (per row, or every staged edit with Ctrl+S or *Apply all*), then read back; a row that the node rejects says why. Rows that differ from the baseline are marked *changed*. |
 | **Tuning Routines** | Routines (below), **Hold here** (every axis stops smoothly and holds, level), **Zero pose** (`sub_control`'s `reset_pose`), the path from above or the side (the routine's waypoints, the controller's reference and the measured position), and the controller's state: each axis's mode, thruster health and saturation. |
 | **Controller Signals** | A graph of any signals, or for one axis the presets *target / reference / measured*, *tracking error*, *velocity*, *wrench / disturbance* and *integral*. Time window, fixed or fitted Y range, pause, hover readout, clear, CSV export. Add a panel per axis you are watching. |
 
@@ -44,9 +44,9 @@ A routine starts only with live `odometry/filtered` and `control/status` and the
 
 Foxglove cannot write to the vehicle's files, so the Controller Gains panel exports instead:
 
-- **Apply** sets the staged parameters through the node's `set_parameters` service and reads them back; a row clears only once the readback matches. An empty `failed_thrusters` (`[]`) works, since the service carries the type.
+- **Apply** sets the staged parameters through the node's `set_parameters` service and reads them back; a row clears only once the readback matches. A thruster is marked failed the same way, by setting its `thrusters.<name>.health` to 0.
 - The **baseline** is what the panel first saw, or the values when **Mark as saved** was last pressed. *Changed* rows differ from it; the *Changed* filter shows only those and the staged ones.
-- **Copy YAML** and **Download YAML** give the changed parameters in the layout of the gains file (`/**: ros__parameters:`, dotted names nested, doubles written as doubles). Paste them into `src/sub_bringup/config/control/gains.yaml` or `gains_sim.yaml`, keep the comments honest, review with `git diff`, then **Mark as saved**. `thruster_health` and `failed_thrusters` are fault state and are never exported.
+- **Copy YAML** and **Download YAML** give the changed parameters in the layout of the gains file (`/**: ros__parameters:`, dotted names nested, doubles written as doubles). Paste them into `src/sub_bringup/config/control/gains.yaml` or `gains_sim.yaml`, keep the comments honest, review with `git diff`, then **Mark as saved**. Each thruster's `thrusters.<name>.health` is fault state and is never exported, and neither are the read-only parameters (the thruster layout and `thruster_names`).
 
 ## Tuning sub_control
 
@@ -72,7 +72,7 @@ Run `identify_model` (`control.md`, *Identifying the model*) and paste its `mode
 
 ### 3. Bandwidth per axis
 
-In Controller Gains, type a bandwidth ω into the **ω** field of `gains.<axis>`; it sets `[kp, ki, kd]` to `[3ω², ω³, 3ω]`, a critically damped triple pole. **Apply** it, then run a **Step** on that axis with a hold long enough to settle (the hint gives the move time).
+In Controller Gains, type a bandwidth ω into the **ω** field of `gains.<axis>`; it sets `kp`, `ki` and `kd` to `3ω²`, `ω³` and `3ω`, a critically damped triple pole. **Apply** it, then run a **Step** on that axis with a hold long enough to settle (the hint gives the move time).
 
 - Start low: x and y 0.6, z 1.0, roll, pitch and yaw 1.5 rad/s.
 - Raise ω until the step rings, then back off by a third.
@@ -84,11 +84,11 @@ Reading the tracking error on a step:
 | Tracking error | Likely cause |
 |---|---|
 | Follows the reference acceleration (peaks as the move starts and ends) | `model.mass` or `inertia` off, or `feedforward.acceleration` below 1 |
-| Grows with speed, steady while cruising | Drag off (`model.linear_drag`, `quadratic_drag`) |
-| Offset at rest that the integral slowly removes | `model.net_buoyancy` or trim off; or `ki` too low if the model is right |
+| Grows with speed, steady while cruising | Drag off (`model.drag.linear`, `.quadratic`) |
+| Offset at rest that the integral slowly removes | `model.restoring.net_buoyancy` or trim off; or `ki` too low if the model is right |
 | Oscillates around the reference | Bandwidth too high, or sensing too slow for it |
 
-`gains.integral_limit` caps each integrator and `gains.anti_windup` bleeds off what the thrusters could not produce; neither needs tuning unless an axis saturates for long.
+`gains.<axis>.integral_limit` caps each integrator and `gains.anti_windup` bleeds off what the thrusters could not produce; neither needs tuning unless an axis saturates for long.
 
 ### 4. Speed: Cruise
 
@@ -96,7 +96,7 @@ Reading the tracking error on a step:
 
 ### 5. Trajectory limits
 
-Raise `trajectory.<group>` `[v max, a max, j max]` until long steps and cruises show **SATURATED**, then back off. They must stay inside what the thrusters can do at `power_limit`.
+Raise `trajectory.<group>` `[v max, a max, j max]` until long steps and cruises show **SATURATED** or **CURRENT LIMIT**, then back off. They must stay inside what the thrusters can do within `current_limit`.
 
 ### 6. Disturbances and coupling
 

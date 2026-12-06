@@ -92,6 +92,7 @@ export function signalsOf(
       signals[`thruster_${thruster}.command`] = status.thruster_command[thruster]!;
       signals[`thruster_${thruster}.force`] = status.thruster_force[thruster]!;
     }
+    signals.thruster_current = status.thruster_current;
     signals.state_age = Math.min(status.state_age, 1e3);
   }
   if (altitude != undefined) {
@@ -144,6 +145,7 @@ export const SIGNAL_NAMES: readonly string[] = [
     ].map((suffix) => `${axis}.${suffix}`),
   ),
   ...Array.from({ length: NUM_THRUSTERS }, (_, i) => [`thruster_${i}.command`, `thruster_${i}.force`]).flat(),
+  "thruster_current",
   "altitude",
   "state_age",
 ];

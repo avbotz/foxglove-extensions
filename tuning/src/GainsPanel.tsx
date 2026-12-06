@@ -1,6 +1,6 @@
 // Edit any node's parameters live, through its parameter services. sub_control's are grouped as
-// in docs/control.md, each gain triple has a bandwidth field, and what changed can be exported
-// in the layout of its gains file.
+// in docs/control.md, each axis's kp, ki and kd share a row with a bandwidth field, and what
+// changed can be exported in the layout of its gains file.
 
 import { PanelExtensionContext, SettingsTreeNodes } from "@foxglove/extension";
 import {
@@ -17,15 +17,14 @@ import { createRoot } from "react-dom/client";
 
 import {
   DEFAULT_NODE,
-  NOT_SAVED,
-  READ_ONLY,
+  GAIN_TERMS,
   bandwidthOf,
   changedParams,
   elementLabels,
   formatParam,
   gainsFor,
-  groupOf,
-  isGain,
+  isNotSaved,
+  paramRows,
   parseParam,
   toYaml,
   withElement,
@@ -119,8 +118,6 @@ function download(name: string, text: string): void {
     URL.revokeObjectURL(url);
   }, 1000);
 }
-
-type Row = { name: string; param: RosParam; readOnly: boolean; group: { order: number; title: string } };
 
 function GainsPanel({ context }: { context: PanelExtensionContext }): ReactElement {
   const [config, setConfig] = useState(() => loadConfig(context.initialState));
@@ -281,21 +278,12 @@ function GainsPanel({ context }: { context: PanelExtensionContext }): ReactEleme
   );
   const changed = useMemo(() => changedParams(params, baseline), [params, baseline]);
 
-  const rows = useMemo((): Row[] => {
-    const all = [...params].map(([name, param]) => ({
-      name,
-      param,
-      readOnly: READ_ONLY.has(name),
-      group: groupOf(name),
-    }));
-    all.sort((a, b) =>
-      a.group.order !== b.group.order ? a.group.order - b.group.order : a.name.localeCompare(b.name),
-    );
+  const rows = useMemo(() => {
     const needle = filter.trim().toLowerCase();
-    return all.filter(
+    return paramRows(params).filter(
       (row) =>
-        (needle === "" || row.name.toLowerCase().includes(needle)) &&
-        (!config.changedOnly || staged.has(row.name) || changed.has(row.name)),
+        (needle === "" || row.members.some((member) => member.toLowerCase().includes(needle))) &&
+        (!config.changedOnly || row.members.some((member) => staged.has(member) || changed.has(member))),
     );
   }, [params, filter, config.changedOnly, staged, changed]);
 
@@ -454,36 +442,51 @@ function GainsPanel({ context }: { context: PanelExtensionContext }): ReactEleme
               ) : undefined;
             lastGroup = row.group.title;
             const pending = staged.get(row.name);
+            const gains = row.members.length > 1;
+            const applyRow = () => {
+              void apply(row.members);
+            };
             return (
               <Fragment key={row.name}>
                 {header}
-                <span style={{ whiteSpace: "nowrap", fontFamily: "monospace" }} title={TYPE_NAMES[row.param.type]}>
+                <span
+                  style={{ whiteSpace: "nowrap", fontFamily: "monospace" }}
+                  title={gains ? row.members.join(", ") : TYPE_NAMES[row.param.type]}
+                >
                   {row.name}
-                  {NOT_SAVED.has(row.name) && (
+                  {isNotSaved(row.name) && (
                     <span style={{ color: t.muted, fontFamily: "inherit" }}> (not saved)</span>
                   )}
                 </span>
-                <Editor
-                  name={row.name}
-                  live={row.param}
-                  shown={pending ?? row.param}
-                  readOnly={row.readOnly}
-                  onStage={(next) => {
-                    stage(row.name, next);
-                  }}
-                  onApply={() => {
-                    void apply([row.name]);
-                  }}
-                  t={t}
-                />
+                {gains ? (
+                  <GainEditor
+                    live={row.members.map((member) => params.get(member)!)}
+                    shown={row.members.map((member) => staged.get(member) ?? params.get(member)!)}
+                    onStage={(index, next) => {
+                      stage(row.members[index]!, next);
+                    }}
+                    onApply={applyRow}
+                    t={t}
+                  />
+                ) : (
+                  <Editor
+                    name={row.name}
+                    live={row.param}
+                    shown={pending ?? row.param}
+                    readOnly={row.readOnly}
+                    onStage={(next) => {
+                      stage(row.name, next);
+                    }}
+                    onApply={applyRow}
+                    t={t}
+                  />
+                )}
                 <RowStatus
-                  error={rowErrors.get(row.name)}
-                  staged={pending != undefined}
-                  changed={changed.has(row.name)}
+                  error={row.members.map((member) => rowErrors.get(member)).find((e) => e != undefined)}
+                  staged={row.members.some((member) => staged.has(member))}
+                  changed={row.members.some((member) => changed.has(member))}
                   readOnly={row.readOnly}
-                  onApply={() => {
-                    void apply([row.name]);
-                  }}
+                  onApply={applyRow}
                   t={t}
                 />
               </Fragment>
@@ -577,26 +580,6 @@ function Editor({
             />
           </label>
         ))}
-        {isGain(name, shown) && (
-          <label
-            style={{ display: "inline-flex", gap: 3, alignItems: "center" }}
-            title="Bandwidth: sets [kp, ki, kd] to the critically damped [3ω², ω³, 3ω]"
-          >
-            <span style={{ color: t.accent, fontSize: 11 }}>ω</span>
-            <NumberInput
-              value={bandwidthOf(values)}
-              digits={3}
-              width={52}
-              onChange={(value) => {
-                if (value != undefined && value > 0) {
-                  onStage({ type: shown.type, value: gainsFor(value) });
-                }
-              }}
-              onEnter={onApply}
-              t={t}
-            />
-          </label>
-        )}
       </span>
     );
   }
@@ -636,6 +619,65 @@ function Editor({
     );
   }
   return <TextEditor shown={shown} onStage={onStage} onApply={onApply} style={stagedStyle} t={t} />;
+}
+
+/** An axis's kp, ki and kd, each its own parameter, with the bandwidth field that sets all three. */
+function GainEditor({
+  live,
+  shown,
+  onStage,
+  onApply,
+  t,
+}: {
+  live: RosParam[];
+  shown: RosParam[];
+  onStage: (index: number, next: RosParam) => void;
+  onApply: () => void;
+  t: Theme;
+}): ReactElement {
+  const values = shown.map((param) => param.value as number);
+  return (
+    <span style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+      {GAIN_TERMS.map((term, index) => (
+        <label key={term} style={{ display: "inline-flex", gap: 3, alignItems: "center" }}>
+          <span style={{ color: t.muted, fontSize: 10 }}>{term}</span>
+          <NumberInput
+            value={values[index]}
+            digits={5}
+            width={66}
+            onChange={(value) => {
+              if (value != undefined && Number.isFinite(value)) {
+                onStage(index, { type: shown[index]!.type, value });
+              }
+            }}
+            onEnter={onApply}
+            t={t}
+            style={sameParam(live[index]!, shown[index]!) ? {} : { borderColor: t.pending, color: t.pending }}
+          />
+        </label>
+      ))}
+      <label
+        style={{ display: "inline-flex", gap: 3, alignItems: "center" }}
+        title="Bandwidth: sets kp, ki and kd to the critically damped 3ω², ω³, 3ω"
+      >
+        <span style={{ color: t.accent, fontSize: 11 }}>ω</span>
+        <NumberInput
+          value={bandwidthOf(values)}
+          digits={3}
+          width={52}
+          onChange={(value) => {
+            if (value != undefined && value > 0) {
+              gainsFor(value).forEach((gain, index) => {
+                onStage(index, { type: shown[index]!.type, value: gain });
+              });
+            }
+          }}
+          onEnter={onApply}
+          t={t}
+        />
+      </label>
+    </span>
+  );
 }
 
 /** Arrays and strings as text, parsed when the field is left or Enter is pressed. */

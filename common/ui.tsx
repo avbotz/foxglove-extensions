@@ -446,6 +446,7 @@ export function StatusBar({
       />
       {lost > 0 && <Badge label={`${lost} AXIS LOST`} color={t.danger} t={t} />}
       {saturated > 0 && <Badge label={`${saturated} SATURATED`} color={t.warn} t={t} />}
+      {status.current_limited && <Badge label="CURRENT LIMIT" color={t.warn} t={t} />}
       {status.killed ? (
         <span style={{ color: t.muted }}>Commands are rejected while killed</span>
       ) : (

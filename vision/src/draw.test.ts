@@ -2,17 +2,23 @@ import { describe, expect, it } from "vitest";
 
 import { DetectionArray, boxesOf, classColor, fitContain } from "./draw";
 
-function detection(classId: string, score: number, distance = NaN) {
+function detection(classId: string, score: number, range?: number) {
   return {
     detection: {
       results: [{ hypothesis: { class_id: classId, score } }],
       bbox: { center: { position: { x: 100, y: 50 }, theta: 0 }, size_x: 40, size_y: 20 },
       id: "",
     },
-    bearing_horizontal: 0,
-    bearing_vertical: 0,
-    distance_m: distance,
-    pose_valid: false,
+    keypoints: [
+      { x: 85, y: 45 },
+      { x: 115, y: 45 },
+    ],
+    keypoint_scores: [0.9, 0.2],
+    pose: {
+      pose: { position: { x: 0, y: 0, z: range ?? 0 }, orientation: { x: 0, y: 0, z: 0, w: 1 } },
+      covariance: new Array<number>(36).fill(0),
+    },
+    pose_valid: range != undefined,
   };
 }
 
@@ -20,12 +26,12 @@ describe("boxesOf", () => {
   it("turns centered boxes into corners and labels them", () => {
     const message: DetectionArray = {
       header: { stamp: { sec: 1, nanosec: 0 }, frame_id: "cam" },
-      task: "gate",
       detections: [detection("gate", 0.91, 2.34), detection("buoy", 0.2)],
     };
     const boxes = boxesOf(message, 0.5);
     expect(boxes).toHaveLength(1);
     expect(boxes[0]).toMatchObject({ x: 80, y: 40, width: 40, height: 20, label: "gate 0.91 2.3 m" });
+    expect(boxes[0]!.keypoints).toEqual([{ x: 85, y: 45 }]);
     expect(boxesOf(message, 0)).toHaveLength(2);
   });
 });

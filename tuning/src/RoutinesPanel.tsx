@@ -719,7 +719,7 @@ function RoutinesPanel({ context }: { context: PanelExtensionContext }): ReactEl
           <span style={{ color: t.muted }}>Thrusters</span>
           <span style={{ fontVariantNumeric: "tabular-nums" }}>
             {status
-              ? `health ${health.join(" ")} · saturated ${saturated.length > 0 ? saturated.join(", ") : "none"} · ${NUM_THRUSTERS - Array.from(status.thruster_health).filter((h) => h > 0).length} failed`
+              ? `health ${health.join(" ")} · saturated ${saturated.length > 0 ? saturated.join(", ") : "none"} · ${format(status.thruster_current, 1)} A${status.current_limited ? " (at the limit)" : ""} · ${NUM_THRUSTERS - Array.from(status.thruster_health).filter((h) => h > 0).length} failed`
               : "—"}
           </span>
           <span style={{ color: t.muted }}>Measured</span>

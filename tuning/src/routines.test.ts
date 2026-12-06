@@ -95,6 +95,8 @@ function status(overrides: Partial<ControllerStatus> = {}): ControllerStatus {
     thruster_command: [],
     thruster_saturated: [],
     thruster_health: [],
+    thruster_current: 0,
+    current_limited: false,
     axis_controllable: [],
     killed: false,
     armed: true,

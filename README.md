@@ -6,7 +6,7 @@ Foxglove panels for the [thalassic](https://github.com/avbotz/thalassic) stack, 
 |---|---|---|
 | [teleop](teleop/README.md) | 6-DOF Teleop, Motion Setpoint | Driving `sub_control` by hand: instruments, keyboard and gamepad, or one command with a mode per axis |
 | [tuning](tuning/README.md) | Controller Gains, Tuning Routines, Controller Signals | Tuning `sub_control` live: its parameters, bounded step/cruise/hold/square routines, and graphs of its signals |
-| [vision](vision/README.md) | Detections | A camera view with `sub_vision`'s detections drawn on the frames they were computed from |
+| [vision](vision/README.md) | Detections | A camera view with `sub_vision`'s detections drawn on the frames they were computed from, and the props' estimated poses in the 3D panel |
 
 They need a live connection to `foxglove_bridge`, which `sub_bringup` launches: open a **Foxglove WebSocket** connection to `ws://<host>:8765`. The bridge's environment must have `sub_control_interfaces` and `sub_vision_interfaces` sourced, which is the case when it is started from the workspace.
 

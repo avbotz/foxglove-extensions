@@ -2,6 +2,11 @@
 
 import { Stamp } from "../../common/msgs";
 
+export type Pose = {
+  position: { x: number; y: number; z: number };
+  orientation: { x: number; y: number; z: number; w: number };
+};
+
 // sub_vision_interfaces/msg/Detection, the fields the panel reads.
 export type Detection = {
   detection: {
@@ -13,23 +18,34 @@ export type Detection = {
     };
     id: string;
   };
-  bearing_horizontal: number;
-  bearing_vertical: number;
-  distance_m: number;
+  keypoints: { x: number; y: number }[];
+  keypoint_scores: ArrayLike<number>;
+  // In the camera's optical frame; covariance of the position only
+  pose: { pose: Pose; covariance: ArrayLike<number> };
   pose_valid: boolean;
 };
 
 export type DetectionArray = {
   header: { stamp: Stamp; frame_id: string };
-  task: string;
   detections: Detection[];
 };
+
+// sub_vision fits keypoints scoring at least this; the others are likely hidden or off the image
+export const MIN_KEYPOINT_SCORE = 0.5;
 
 /** A color, each channel in [0, 1]. */
 export type Rgb = { r: number; g: number; b: number };
 
-/** A box in image pixels, with its label and color. */
-export type Box = { x: number; y: number; width: number; height: number; label: string; color: Rgb };
+/** A box in image pixels, with its visible keypoints, label and color. */
+export type Box = {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  keypoints: { x: number; y: number }[];
+  label: string;
+  color: Rgb;
+};
 
 /** The same color for a class from frame to frame: a hue from its name, at HSL 85% / 55%. */
 export function classColor(classId: string): Rgb {
@@ -58,7 +74,7 @@ export function cssColor({ r, g, b }: Rgb): string {
 /** The boxes to draw: each detection's best hypothesis, those scoring at least `minScore`. */
 export function boxesOf(message: DetectionArray, minScore: number): Box[] {
   const boxes: Box[] = [];
-  for (const { detection, distance_m } of message.detections) {
+  for (const { detection, keypoints, keypoint_scores, pose, pose_valid } of message.detections) {
     let best: { class_id: string; score: number } | undefined;
     for (const { hypothesis } of detection.results) {
       if (best == undefined || hypothesis.score > best.score) {
@@ -72,8 +88,9 @@ export function boxesOf(message: DetectionArray, minScore: number): Box[] {
     if (best != undefined) {
       parts.push(best.class_id, best.score.toFixed(2));
     }
-    if (Number.isFinite(distance_m)) {
-      parts.push(`${distance_m.toFixed(1)} m`);
+    if (pose_valid) {
+      const { x, y, z } = pose.pose.position;
+      parts.push(`${Math.hypot(x, y, z).toFixed(1)} m`);
     }
     const { bbox } = detection;
     boxes.push({
@@ -81,6 +98,7 @@ export function boxesOf(message: DetectionArray, minScore: number): Box[] {
       y: bbox.center.position.y - bbox.size_y / 2,
       width: bbox.size_x,
       height: bbox.size_y,
+      keypoints: keypoints.filter((_, i) => (keypoint_scores[i] ?? 0) >= MIN_KEYPOINT_SCORE),
       label: parts.join(" "),
       color: classColor(best?.class_id ?? detection.id),
     });
@@ -123,6 +141,13 @@ export function drawBoxes(
     const height = box.height * fit.scale;
     ctx.strokeStyle = cssColor(box.color);
     ctx.strokeRect(x, y, width, height);
+    ctx.fillStyle = cssColor(box.color);
+    const radius = 1.5 * options.lineWidth;
+    for (const point of box.keypoints) {
+      ctx.beginPath();
+      ctx.arc(fit.dx + point.x * fit.scale, fit.dy + point.y * fit.scale, radius, 0, 2 * Math.PI);
+      ctx.fill();
+    }
     if (!options.labels || box.label === "") {
       continue;
     }

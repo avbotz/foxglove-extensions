@@ -11,13 +11,14 @@ export const IMAGE_ANNOTATIONS_SCHEMA = "foxglove.ImageAnnotations";
 type Time = { sec: number; nsec: number };
 type Color = Rgb & { a: number };
 type Point2 = { x: number; y: number };
+const POINTS = 1;
 const LINE_LOOP = 2;
 
 export type ImageAnnotations = {
   circles: never[];
   points: {
     timestamp: Time;
-    type: typeof LINE_LOOP;
+    type: typeof POINTS | typeof LINE_LOOP;
     points: Point2[];
     outline_color: Color;
     outline_colors: Color[];
@@ -37,7 +38,7 @@ export type ImageAnnotations = {
 const TRANSPARENT: Color = { r: 0, g: 0, b: 0, a: 0 };
 const BLACK: Color = { r: 0, g: 0, b: 0, a: 1 };
 
-/** Each detection's box and label (best hypothesis and distance), stamped with its frame's stamp. */
+/** Each detection's box, visible keypoints and label (best hypothesis and range), at its frame's stamp. */
 export function toImageAnnotations(message: DetectionArray): ImageAnnotations {
   const timestamp = { sec: message.header.stamp.sec, nsec: message.header.stamp.nanosec };
   const annotations: ImageAnnotations = { circles: [], points: [], texts: [] };
@@ -59,6 +60,17 @@ export function toImageAnnotations(message: DetectionArray): ImageAnnotations {
       fill_color: TRANSPARENT,
       thickness: 2,
     });
+    if (box.keypoints.length > 0) {
+      annotations.points.push({
+        timestamp,
+        type: POINTS,
+        points: box.keypoints.map(({ x, y }) => ({ x, y })),
+        outline_color: color,
+        outline_colors: [],
+        fill_color: color,
+        thickness: 6,
+      });
+    }
     if (box.label !== "") {
       // The text's origin is its bottom left: on the box's top edge.
       annotations.texts.push({
